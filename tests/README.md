@@ -29,16 +29,18 @@ To add a case, drop in a new `.txt` and the `.expected` file you worked out by h
 | `time_priority_asks` | Same for asks (the mirrored comparator) |
 | `sweep_levels` | A buy walks several ask levels, stops at its limit, then rests |
 | `cancel_resting` | A canceled order is gone: a later order that would have matched it rests instead |
-| `cancel_not_found` | `NotFound` for a filled order, an unknown id, and the wrong side |
+| `cancel_not_found` | `NotFound` for a filled order, an unknown id, and an order already canceled |
 | `cancel_partial` | Canceling a partly filled order removes only what's left; the earlier trade stands |
 | `modify_reduce_keeps_priority` | Lower quantity at the same price keeps its place in the queue |
 | `modify_increase_loses_priority` | Higher quantity at the same price goes behind the others at that price |
-| `modify_noop_keeps_priority` | Same price and quantity is `Modified` and keeps its place |
+| `modify_noop_keeps_priority` | Same price and quantity is `NoChange` and keeps its place |
 | `modify_price_no_cross` | A new price that doesn't cross rests behind the orders already at that price |
 | `modify_price_cross` | A new price that crosses trades at once, across levels, for both a buy and a sell |
-| `modify_rejected_not_found` | Quantity or price of 0 or less is `Rejected`; unknown id and wrong side are `NotFound` |
+| `modify_rejected_not_found` | A price outside 9000-11000 is `Rejected`; an unknown id and a filled order are `NotFound` |
+| `modify_zero_quantity_cancels` | Quantity 0 removes the order (`Cancelled`); a later modify of it is `NotFound` |
 | `modify_then_cancel` | An order keeps its id after being repriced and resized, so it can still be canceled |
 | `modify_after_partial_fill` | The new quantity is the remaining quantity, not the total size |
+| `legacy_side_ignored` | A v2-style side after the id still parses and is ignored, even if it's the wrong side |
 
 The 20-order and 7-order files from v1 development (`basic_20`, `basic_7`) still need to be added.
 
@@ -48,11 +50,15 @@ One command per line, prices in integer cents. Blank lines are skipped. Any othe
 stops the run and reports the line number.
 
 ```
-Buy <quantity> <price>                       add
-Sell <quantity> <price>                      add
-Cancel <id> <Buy|Sell>                       cancel a resting order
-Modify <id> <Buy|Sell> <quantity> <price>    set a resting order's remaining quantity and price
+Buy <quantity> <price>              add
+Sell <quantity> <price>             add
+Cancel <id>                         cancel a resting order
+Modify <id> <quantity> <price>      set a resting order's remaining quantity and price
 ```
+
+Numbers must be non-negative integers that fit in 32 bits. v2 files, which put `<Buy|Sell>` after the id of a
+cancel or modify, still parse; the side is ignored because the book finds orders by id alone. Adds priced
+outside 9000-11000 are counted in `orders` but never rest or trade.
 
 Adds get ids 1, 2, 3 in file order. Cancel and modify lines refer to those ids and don't use one up, so a file
 of only adds has the same ids as in v1. The rules for cancel and modify are in `docs/v2.md`.
@@ -64,10 +70,10 @@ stdout:
 ```
 TRADE buy=<id> sell=<id> price=<cents> qty=<n>        (only with --print-trades)
 CANCEL id=<id> <Canceled|NotFound>                    (only with --print-trades)
-MODIFY id=<id> <Modified|NotFound|Rejected>           (only with --print-trades, before its trades)
+MODIFY id=<id> <Modified|NotFound|Rejected|Cancelled|NoChange>  (only with --print-trades, before its trades)
 orders <n>                                            (number of adds)
 cancels <n> canceled=<n> not_found=<n>                (only if there were cancels)
-modifies <n> modified=<n> not_found=<n> rejected=<n>  (only if there were modifies)
+modifies <n> modified=<n> not_found=<n> rejected=<n> cancelled=<n> no_change=<n>  (only if there were modifies)
 trades <n>
 checksum <n>
 ASKS ... BIDS                                         (only with --print-book)
@@ -84,7 +90,8 @@ is the same on every run.
 
 - a trade folds in `buyID, sellID, price, quantity`
 - a cancel folds in `1, id, result`, with `Canceled = 0, NotFound = 1`
-- a modify folds in `2, id, result`, with `Modified = 0, NotFound = 1, Rejected = 2`, and then its trades
+- a modify folds in `2, id, result`, with `Modified = 0, NotFound = 1, Rejected = 2, Cancelled = 3, NoChange = 4`,
+  and then its trades
 
 So a file of only adds gives the same checksum as v1. A faster version must reproduce the summary lines and the
 checksum exactly.
@@ -108,8 +115,9 @@ The mixed files use 20% cancels and 10% modifies:
 cmake-build-release/gen 1000000 data/mixed_1m.txt --cancel 20 --modify 10
 ```
 
-Cancels and modifies target one of the last 1000 adds, with that add's side. Half of the modifies keep the
-price and half move it by up to a dollar either way. 2% send quantity 0 and are rejected. Adds draw from their
+Cancels and modifies target one of the last 1000 adds by id. 2% of modifies send a price just outside
+9000-11000 and are rejected, and 2% send quantity 0, which cancels the order. Of the rest, half keep the price
+and half move it by up to a dollar either way, kept inside 9000-11000. Adds draw from their
 own random stream, so the mix changes how many adds there are but not which adds are generated.
 
 ## Benchmarks

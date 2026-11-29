@@ -6,14 +6,14 @@
 // Folds one value into the running checksum. Order matters, so the same trades
 // in a different sequence give a different checksum. uint64_t wraps on overflow,
 // which is well defined for unsigned types.
-static void mix(std::uint64_t& checksum, const int value) {
-    checksum = checksum * 1000003 + static_cast<std::uint64_t>(value);
+static void mix(std::uint64_t& checksum, const std::uint64_t value) {
+    checksum = checksum * 1000003 + value;
 }
 
 // Tags put in front of a cancel or modify result in the checksum, so the two
 // kinds can't be mistaken for each other or for a trade's fields.
-constexpr int cancelTag = 1;
-constexpr int modifyTag = 2;
+constexpr std::uint64_t cancelTag = 1;
+constexpr std::uint64_t modifyTag = 2;
 
 void record_trade(RunStats& stats, const Trade& trade) {
     ++stats.tradeCount;
@@ -23,16 +23,16 @@ void record_trade(RunStats& stats, const Trade& trade) {
     mix(stats.checksum, trade.quantityTradedAt);
 }
 
-void record_cancel(RunStats& stats, const int orderId, const CancelState state) {
-    const int value = static_cast<int>(state);
+void record_cancel(RunStats& stats, const std::uint32_t orderId, const CancelState state) {
+    const auto value = static_cast<std::size_t>(state);
     ++stats.cancelResults[value];
     mix(stats.checksum, cancelTag);
     mix(stats.checksum, orderId);
     mix(stats.checksum, value);
 }
 
-void record_modify(RunStats& stats, const int orderId, const ModifyState state) {
-    const int value = static_cast<int>(state);
+void record_modify(RunStats& stats, const std::uint32_t orderId, const ModifyState state) {
+    const auto value = static_cast<std::size_t>(state);
     ++stats.modifyResults[value];
     mix(stats.checksum, modifyTag);
     mix(stats.checksum, orderId);
@@ -49,15 +49,17 @@ void print_summary(const RunStats& stats) {
 
     if (const std::uint64_t cancels = total(stats.cancelResults); cancels != 0) {
         std::cout << "cancels " << cancels
-                  << " canceled=" << stats.cancelResults[static_cast<int>(CancelState::Canceled)]
-                  << " not_found=" << stats.cancelResults[static_cast<int>(CancelState::NotFound)] << '\n';
+                  << " canceled=" << stats.cancelResults[static_cast<std::size_t>(CancelState::Canceled)]
+                  << " not_found=" << stats.cancelResults[static_cast<std::size_t>(CancelState::NotFound)] << '\n';
     }
 
     if (const std::uint64_t modifies = total(stats.modifyResults); modifies != 0) {
         std::cout << "modifies " << modifies
-                  << " modified=" << stats.modifyResults[static_cast<int>(ModifyState::Modified)]
-                  << " not_found=" << stats.modifyResults[static_cast<int>(ModifyState::NotFound)]
-                  << " rejected=" << stats.modifyResults[static_cast<int>(ModifyState::Rejected)] << '\n';
+                  << " modified=" << stats.modifyResults[static_cast<std::size_t>(ModifyState::Modified)]
+                  << " not_found=" << stats.modifyResults[static_cast<std::size_t>(ModifyState::NotFound)]
+                  << " rejected=" << stats.modifyResults[static_cast<std::size_t>(ModifyState::Rejected)]
+                  << " cancelled=" << stats.modifyResults[static_cast<std::size_t>(ModifyState::Cancelled)]
+                  << " no_change=" << stats.modifyResults[static_cast<std::size_t>(ModifyState::NoChange)] << '\n';
     }
 
     std::cout << "trades " << stats.tradeCount << '\n';

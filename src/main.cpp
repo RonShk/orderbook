@@ -59,7 +59,7 @@ int main(int argc, char* argv[]) {
                 break;
             }
             case CommandType::Cancel: {
-                const CancelState state = book.cancel_order(ord.id, ord.side);
+                const CancelState state = book.cancel_order(ord.id);
                 record_cancel(stats, ord.id, state);
                 if (printTrades) {
                     log << "CANCEL id=" << ord.id << ' ' << state << '\n';
@@ -67,12 +67,12 @@ int main(int argc, char* argv[]) {
                 break;
             }
             case CommandType::Modify: {
-                const ModifyResult result = book.modify_order(ord.id, ord.price, ord.quantity, ord.side);
-                record_modify(stats, ord.id, result.status);
+                const auto [status, trades] = book.modify_order(ord.id, ord.price, ord.quantity);
+                record_modify(stats, ord.id, status);
                 if (printTrades) {
-                    log << "MODIFY id=" << ord.id << ' ' << result.status << '\n';
+                    log << "MODIFY id=" << ord.id << ' ' << status << '\n';
                 }
-                record_trades(result.trades);
+                record_trades(trades);
                 break;
             }
         }

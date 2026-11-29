@@ -13,7 +13,7 @@ struct RunStats {
 
     // counts indexed by the result enum's value
     std::array<std::uint64_t, 2> cancelResults{};   // Canceled, NotFound
-    std::array<std::uint64_t, 3> modifyResults{};   // Modified, NotFound, Rejected
+    std::array<std::uint64_t, 5> modifyResults{};   // Modified, NotFound, Rejected, Cancelled, NoChange
 };
 
 // Counts the trade and folds its fields into stats.checksum.
@@ -21,8 +21,8 @@ void record_trade(RunStats& stats, const Trade& trade);
 
 // Count the result and fold it into stats.checksum. A modify's trades are
 // recorded separately with record_trade, after its result.
-void record_cancel(RunStats& stats, int orderId, CancelState state);
-void record_modify(RunStats& stats, int orderId, ModifyState state);
+void record_cancel(RunStats& stats, std::uint32_t orderId, CancelState state);
+void record_modify(RunStats& stats, std::uint32_t orderId, ModifyState state);
 
 // Prints the "orders", "trades" and "checksum" lines. The "cancels" and
 // "modifies" lines are printed only when the run had any, so a file of only

@@ -1,13 +1,12 @@
 MODIFY id=1 Rejected
 MODIFY id=1 Rejected
-MODIFY id=1 Rejected
 MODIFY id=7 NotFound
+TRADE buy=1 sell=2 price=10000 qty=10
 MODIFY id=1 NotFound
-orders 1
-modifies 5 modified=0 not_found=2 rejected=3
-trades 0
-checksum 628486455610451673
+orders 2
+modifies 4 modified=0 not_found=2 rejected=2 cancelled=0 no_change=0
+trades 1
+checksum 15594510367611670799
 ASKS
 --- spread ---
 BIDS
-  100.00  x 10
