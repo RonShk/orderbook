@@ -1,0 +1,11 @@
+CANCEL id=1 Canceled
+MODIFY id=2 Modified
+orders 2
+cancels 1 canceled=1 not_found=0
+modifies 1 modified=1 not_found=0 rejected=0 cancelled=0 no_change=0
+trades 0
+checksum 10010289038175748892
+ASKS
+--- spread ---
+BIDS
+  101.00  x 4

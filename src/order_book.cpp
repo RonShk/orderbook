@@ -5,153 +5,265 @@
 #include <iomanip>
 
 
-void OrderBook::fill_sell_order(Order& orderToFill, std::vector<Trade>& trades) {
-    Order& restingOrder = bids.back();
-    const int quantityToFill = std::min(orderToFill.quantity, restingOrder.quantity);
-    const Trade trade = {restingOrder.id, orderToFill.id, restingOrder.price, quantityToFill};
-    trades.push_back(trade); 
 
-    orderToFill.quantity -= quantityToFill;
-    restingOrder.quantity -= quantityToFill; 
-
-    if (restingOrder.quantity == 0) {
-        bids.pop_back();
-    }
-
+OrderBook::OrderBook() : bidLevels(NUM_LEVELS), askLevels(NUM_LEVELS), slot_of(1'000'000, NONE) {
+    pool.reserve(10'000'000);
+    free_slots.reserve(10'000'000);
 }
 
-void OrderBook::fill_buy_order(Order& orderToFill, std::vector<Trade>& trades) {
-    Order& restingOrder = asks.back(); 
-    const int quantityToFill = std::min(orderToFill.quantity, restingOrder.quantity);
-    const Trade trade = {orderToFill.id, restingOrder.id, restingOrder.price, quantityToFill};
-    trades.push_back(trade);
-
-    orderToFill.quantity -= quantityToFill; 
-    restingOrder.quantity -= quantityToFill; 
-
-    if (restingOrder.quantity == 0) {
-        asks.pop_back(); 
+uint32_t OrderBook::findNextBestAsk(const uint32_t prevBest) const {
+    for (uint32_t i = prevBest + 1; i < NUM_LEVELS; i++) {
+        if (askLevels[i].head != NONE) {
+            return i;
+        }
     }
 
+    return NONE;
 }
 
+uint32_t OrderBook::findNextBestBid(const uint32_t prevBest) const {
+    for (uint32_t i = prevBest; i-- > 0; ) {
+        if (bidLevels[i].head != NONE) {
+            return i;
+        }
+    }
 
+    return NONE;
+}
+
+void OrderBook::fill_sell_order(Order order) {
+    // we need to fill the sell order against the buy order
+    while (best_bid != NONE && best_bid + MIN_PRICE >= order.price && order.quantity > 0) {
+        const uint32_t slot = bidLevels[best_bid].head;
+        OrderNode& restingOrderNode = pool[slot];
+        Order& restingOrderToMatch = restingOrderNode.ord;
+        const uint32_t qtyToFill = std::min(restingOrderToMatch.quantity, order.quantity);
+        Trade trade{restingOrderToMatch.id, order.id, restingOrderToMatch.price, qtyToFill};
+
+        trades.push_back(trade);
+
+        order.quantity -= qtyToFill;
+        restingOrderToMatch.quantity -= qtyToFill;
+
+        // updates the priceLevel and the best_bid (finding a new best bid)
+        if (restingOrderToMatch.quantity == 0) {
+            bidLevels[best_bid].head = restingOrderNode.next;
+
+            if (bidLevels[best_bid].head != NONE) { //if head == NONE there are no more orders at this price
+                pool[bidLevels[best_bid].head].prev = NONE; // New head now has a prev of none
+            } else {
+                bidLevels[best_bid].tail = NONE; // No orders left at this level
+                best_bid = findNextBestBid(best_bid); //finding next best bid
+            }
+
+            slot_of[restingOrderToMatch.id] = NONE; //updating the slot_of the pool id
+            free_slots.push_back(slot); //pushing back the old slot (before we updated it) so that the order
+            //that was filled is now put into the free_slots
+        }
+    }
+
+    if (order.quantity != 0) {
+        insert_resting_order(order);
+    }
+}
+
+void OrderBook::fill_buy_order(Order order) {
+    // we need to fill the buy order against the sell order
+    while (best_ask != NONE && best_ask + MIN_PRICE <= order.price && order.quantity > 0) {
+        const uint32_t slot = askLevels[best_ask].head;
+        OrderNode& restingOrderNode = pool[slot];
+        Order& restingOrderToMatch = restingOrderNode.ord;
+        const uint32_t qtyToFill = std::min(restingOrderToMatch.quantity, order.quantity);
+        Trade trade{order.id, restingOrderToMatch.id, restingOrderToMatch.price, qtyToFill};
+        trades.push_back(trade);
+
+        order.quantity -= qtyToFill;
+        restingOrderToMatch.quantity -= qtyToFill;
+
+        // updates the priceLevel and the best_ask (finding a new best ask)
+        if (restingOrderToMatch.quantity == 0) {
+            askLevels[best_ask].head = restingOrderNode.next;
+
+            if (askLevels[best_ask].head != NONE) { //if head == NONE there are no more orders at this price
+                pool[askLevels[best_ask].head].prev = NONE; // New head now has a prev of none
+            } else {
+                askLevels[best_ask].tail = NONE; // No orders left at this level
+                best_ask = findNextBestAsk(best_ask); //finding next best ask
+            }
+
+            slot_of[restingOrderToMatch.id] = NONE; //updating the slot_of the pool id
+            free_slots.push_back(slot); //pushing back the old slot (before we updated it) so that the order
+            //that was filled is now put into the free_slots
+        }
+    }
+
+    if (order.quantity != 0) {
+        insert_resting_order(order);
+    }
+
+} //internal functions
 
 //places a resting order in the book (was not able to get filled)
-void OrderBook::insert_resting_order(const Order& ord) {
-    if (ord.side == Side::Buy) {
-        const auto pos = std::lower_bound(bids.begin(), bids.end(), ord.price,
-            [](const Order& order, const int price) {
-                return order.price < price;
-        });
+void OrderBook::insert_resting_order(const Order& order) {
+    uint32_t slot;
+    auto& levels = (order.side == Side::Buy) ? bidLevels : askLevels;
+    const uint32_t idx = order.price - MIN_PRICE;
+    auto&[head, tail] = levels[idx];
 
-        bids.emplace(pos, ord);
+    if (!free_slots.empty()) {
+        slot = free_slots.back();
+        free_slots.pop_back();
     } else {
-        const auto pos = std::lower_bound(asks.begin(), asks.end(), ord.price,
-            [](const Order& order, const int price) {
-                return order.price > price;
-        });
-        asks.emplace(pos, ord);
+        slot = static_cast<uint32_t>(pool.size());
+        pool.emplace_back();
     }
+
+    auto&[ord, prev, next] = pool[slot];
+    ord = order;
+    next = NONE;
+    //currently tail is the last price so adding a new node means prev is tail
+    prev = tail;
+
+    if (tail != NONE) {
+        pool[tail].next = slot;
+    } else {
+        head = slot;
+    }
+    tail = slot;
+
+    if (order.id >= slot_of.size()) {
+        slot_of.resize(order.id + 1, NONE);
+    }
+    slot_of[order.id] = slot;
+
+    if (order.side == Side::Buy) {
+        if (best_bid == NONE || idx > best_bid) {
+            best_bid = idx;
+        }
+    } else {
+        if (best_ask == NONE || idx < best_ask) {
+            best_ask = idx;
+        }
+    }
+
 }
 
-std::vector<Trade> OrderBook::add_order(const Order& ord) {
-    std::vector<Trade> trades;
-    Order ordCopy = ord;  //copy of ord object to fill order if needed
-    //                      dont use the original as to not mess up the order given by client
-    
-
-    if (ordCopy.side == Side::Sell) {
-        while (!bids.empty() && bids.back().price >= ordCopy.price && ordCopy.quantity != 0) {
-            fill_sell_order(ordCopy,trades); 
-        }
-
-        if (ordCopy.quantity != 0) {
-            insert_resting_order(ordCopy);
-        }
-    } 
-
-    if (ordCopy.side == Side::Buy){
-        while (!asks.empty() && asks.back().price <= ordCopy.price && ordCopy.quantity != 0) {
-            fill_buy_order(ordCopy, trades); 
-        }
-
-        if (ordCopy.quantity != 0) {
-
-            insert_resting_order(ordCopy);
-        }
+const std::vector<Trade>& OrderBook::add_order(const Order& order) {
+    trades.clear();
+    if (order.price < MIN_PRICE || order.price > MAX_PRICE) {
+        return trades;
     }
+    order.side == Side::Buy ? fill_buy_order(order) : fill_sell_order(order);
 
-    return trades; 
+    return trades;
 };
 
+ModifyResult OrderBook::modify_order(const uint32_t orderId, const uint32_t newPrice, const uint32_t newQuantity) {
+    //quantity goes down same price -> in place change quantity
+    //quantity goes up same price -> go to the back (cancel order then new order)
+    //new quantity is 0 -> cancel order
+    //same quantity same price -> no-op
+    //price change -> cancel then add
 
 
-void OrderBook::print_order_book() {
+    if (orderId >= slot_of.size() || slot_of[orderId] == NONE) {
+        return {ModifyState::NotFound, {}};
+    }
+
+    const uint32_t slot = slot_of[orderId]; // the slot of the orderId in the pool
+    auto&[ord, prev, next] = pool[slot]; // the actual object in the pool at that slot val
+
+    if (newPrice > MAX_PRICE || newPrice < MIN_PRICE) {
+        return {ModifyState::Rejected, {}};
+    }
+
+    if (newQuantity == 0) {
+        cancel_order(orderId);
+        return {ModifyState::Cancelled, {}};
+    }
+
+    if (newPrice == ord.price && newQuantity == ord.quantity) {
+        return {ModifyState::NoChange, {}};
+    }
+
+    if (newPrice == ord.price && newQuantity < ord.quantity) {
+        ord.quantity = newQuantity;
+        return {ModifyState::Modified, {}};
+    }
+
+    const Order newOrder{newQuantity, newPrice, orderId, ord.side};
+    cancel_order(orderId);
+    add_order(newOrder);
+
+    return {ModifyState::Modified, trades};
+
+}
+
+CancelState OrderBook::cancel_order(const uint32_t orderId) {
+    if (orderId >= slot_of.size() || slot_of[orderId] == NONE) {
+        return CancelState::NotFound;
+    }
+
+    const uint32_t slot = slot_of[orderId];
+    auto&[ord, prev, next] = pool[slot];
+
+    auto& levels = ord.side == Side::Buy ? bidLevels : askLevels;
+    const uint32_t idx = ord.price - MIN_PRICE;
+    auto&[head, tail] = levels[idx];
+
+    if (prev != NONE) {
+        pool[prev].next = next; // the next of the previous node now skips over the current node
+    } else {
+        head = next;
+    }
+
+    if (next != NONE) {
+        pool[next].prev = prev;
+    } else {
+        tail = prev;
+    }
+
+    if (head == NONE) {
+        if (ord.side == Side::Buy && idx == best_bid) best_bid = findNextBestBid(best_bid);
+        if (ord.side == Side::Sell && idx == best_ask) best_ask = findNextBestAsk(best_ask);
+    }
+
+    slot_of[orderId] = NONE;
+    free_slots.push_back(slot);
+    return CancelState::Canceled;
+
+}
+
+
+
+void OrderBook::print_order_book() const {
+    auto print_order = [](const Order& o) {
+        std::cout << "  " << o.price / 100 << '.'
+                  << std::setw(2) << std::setfill('0') << o.price % 100
+                  << std::setfill(' ') << "  x " << o.quantity << '\n';
+    };
+
     std::cout << "ASKS\n";
-    for (const auto& ask : asks) {   // descending, so the best ask ends up nearest the spread
-        std::cout << "  " << ask.price / 100 << '.'
-                  << std::setw(2) << std::setfill('0') << ask.price % 100
-                  << std::setfill(' ') << "  x " << ask.quantity << '\n';
+    if (best_ask != NONE) {
+        // highest price first, down to the best ask
+        for (uint32_t i = NUM_LEVELS; i-- > best_ask; ) {
+            // newest first within a price, to match v1's vector order
+            for (uint32_t s = askLevels[i].tail; s != NONE; s = pool[s].prev) {
+                print_order(pool[s].ord);
+            }
+        }
     }
 
     std::cout << "--- spread ---\n";
 
     std::cout << "BIDS\n";
-    for (auto it = bids.rbegin(); it != bids.rend(); ++it) {   // best bid first
-        std::cout << "  " << it->price / 100 << '.'
-                  << std::setw(2) << std::setfill('0') << it->price % 100
-                  << std::setfill(' ') << "  x " << it->quantity << '\n';
+    if (best_bid != NONE) {
+        // best bid first, down to the lowest price
+        for (uint32_t i = best_bid + 1; i-- > 0; ) {
+            // oldest first within a price, to match v1's rbegin() order
+            for (uint32_t s = bidLevels[i].head; s != NONE; s = pool[s].next) {
+                print_order(pool[s].ord);
+            }
+        }
     }
-}
-//the best buyer is the one with the highest price so put that at the back
-//the best seller is the one with the lowest price so put that at the back 
-
-
-ModifyResult OrderBook::modify_order(const int orderId, const int newPrice, const int newQuantity, const Side side) {
-    if (newPrice <= 0 || newQuantity <= 0) {
-        return {ModifyState::Rejected, {}};
-    }
-
-    std::vector<Order>& book = (side == Side::Buy) ? bids : asks;
-    const auto iter = std::find_if(book.begin(), book.end(), [orderId](const Order& order) {
-        return order.id == orderId;
-    });
-
-    if (iter == book.end()) {
-        return {ModifyState::NotFound, {}};
-    }
-
-    Order& orderFound = *iter;
-    if (orderFound.quantity == newQuantity && orderFound.price == newPrice) {
-        return {ModifyState::Modified, {}};
-    }
-
-    if (orderFound.price == newPrice && orderFound.quantity > newQuantity) {
-        orderFound.quantity = newQuantity;
-        return {ModifyState::Modified, {}};
-    }
-
-    auto orderToBeMatched = orderFound;
-    orderToBeMatched.quantity = newQuantity;
-    orderToBeMatched.price = newPrice;
-    book.erase(iter);
-    return {ModifyState::Modified, add_order(orderToBeMatched)};
-}
-
-CancelState OrderBook::cancel_order(const int orderId, const Side side) {
-    std::vector<Order>& book = (side == Side::Buy) ? bids : asks;
-
-    const auto it = std::find_if(book.begin(), book.end(),
-                                 [orderId](const Order &order) {
-                                     return order.id == orderId;
-                                 });
-
-    if (it == book.end()) {
-        return CancelState::NotFound;
-    }
-
-    book.erase(it);
-    return CancelState::Canceled;
-
 }

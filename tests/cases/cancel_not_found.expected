@@ -1,11 +1,12 @@
 TRADE buy=1 sell=2 price=10000 qty=10
 CANCEL id=1 NotFound
 CANCEL id=99 NotFound
-CANCEL id=3 NotFound
-orders 3
-cancels 3 canceled=0 not_found=3
+CANCEL id=4 Canceled
+CANCEL id=4 NotFound
+orders 4
+cancels 4 canceled=1 not_found=3
 trades 1
-checksum 11307591544229590606
+checksum 4644429806974126534
 ASKS
 --- spread ---
 BIDS

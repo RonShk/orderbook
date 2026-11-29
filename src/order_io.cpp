@@ -1,4 +1,5 @@
 #include "order_io.hpp"
+#include <charconv>
 #include <fstream>
 #include <iostream>
 #include <sstream>
@@ -49,35 +50,65 @@ std::ostream& operator<<(std::ostream& os, ModifyState state) {
         case ModifyState::Modified: return os << "Modified";
         case ModifyState::NotFound: return os << "NotFound";
         case ModifyState::Rejected: return os << "Rejected";
+        case ModifyState::Cancelled: return os << "Cancelled";
+        case ModifyState::NoChange: return os << "NoChange";
     }
     return os << "Unknown";
 }
 
+// Reads a whole token as a non-negative integer that fits in uint32_t.
+// Plain >> into an unsigned type would turn "-3" into 4294967293, so it isn't used.
+static bool parse_u32(const std::string& token, uint32_t& value) {
+    const char* const end = token.data() + token.size();
+    const auto [ptr, ec] = std::from_chars(token.data(), end, value);
+    return ec == std::errc{} && ptr == end;
+}
+
+static bool is_side(const std::string& token) {
+    return token == "Buy" || token == "Sell";
+}
+
 // Parses the fields after the first word of a line into command.
 // Returns false if they are missing, malformed, or followed by anything else.
+//
+// Files written for v2 put a side after the id of a cancel or modify. The book
+// finds orders by id alone now, so that side is accepted and ignored.
 static bool parse_fields(const std::string& word, std::istream& fields, Command& command) {
-    auto&[side, quantity, price, id] = command.order;
+    Order& order = command.order;
+
+    std::vector<std::string> tokens;
+    for (std::string token; fields >> token; ) {
+        tokens.push_back(token);
+    }
 
     if (word == "Buy" || word == "Sell") {
         command.type = CommandType::Add;
-        side = (word == "Buy") ? Side::Buy : Side::Sell;
-        fields >> quantity >> price;
-    } else if (word == "Cancel") {
+        order.side = (word == "Buy") ? Side::Buy : Side::Sell;
+        return tokens.size() == 2
+            && parse_u32(tokens[0], order.quantity)
+            && parse_u32(tokens[1], order.price);
+    }
+
+    if (word == "Cancel") {
         command.type = CommandType::Cancel;
-        fields >> id >> side;
-    } else if (word == "Modify") {
+        if (tokens.size() == 2 && is_side(tokens[1])) {
+            tokens.pop_back();
+        }
+        return tokens.size() == 1 && parse_u32(tokens[0], order.id);
+    }
+
+    if (word == "Modify") {
         command.type = CommandType::Modify;
-        fields >> id >> side >> quantity >> price;
-    } else {
-        return false;
+        if (tokens.size() == 4 && is_side(tokens[1])) {
+            tokens.erase(tokens.begin() + 1);
+        }
+        return tokens.size() == 3
+            && parse_u32(tokens[0], order.id)
+            && parse_u32(tokens[1], order.quantity)
+            && parse_u32(tokens[2], order.price);
     }
 
-    if (fields.fail()) {
-        return false;
-    }
-
-    std::string extra;
-    return !(fields >> extra);
+    return false;
 }
 
 bool read_commands(const std::string& path, std::vector<Command>& commands) {
@@ -90,7 +121,7 @@ bool read_commands(const std::string& path, std::vector<Command>& commands) {
     std::string line;
     std::istringstream fields;   // reused for every line to avoid constructing a stream each time
     int lineNumber = 0;
-    int nextId = 0;
+    uint32_t nextId = 0;
 
     while (std::getline(file, line)) {
         ++lineNumber;

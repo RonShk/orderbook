@@ -1,9 +1,9 @@
-MODIFY id=1 Modified
+MODIFY id=1 NoChange
 TRADE buy=1 sell=3 price=10000 qty=10
 orders 3
-modifies 1 modified=1 not_found=0 rejected=0
+modifies 1 modified=0 not_found=0 rejected=0 cancelled=0 no_change=1
 trades 1
-checksum 406766379635242389
+checksum 1081806979766174425
 ASKS
 --- spread ---
 BIDS
