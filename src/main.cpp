@@ -3,17 +3,19 @@
 #include <sstream>
 #include <string>
 #include <vector>
+#include "message.hpp"
 #include "order.hpp"
 #include "order_book.hpp"
 #include "order_io.hpp"
 #include "report.hpp"
 
-// usage: orderbook <commands-file> [--print-trades] [--print-book]
+// usage: orderbook <binary-file> [--print-trades] [--print-book]
 // stdout: (optional trades and cancel/modify results), summary, checksum, (optional book)
-// stderr: time spent running the commands, so stdout stays identical between runs
+// stderr: match_seconds (running the commands) and total_seconds (parsing + matching), printed for every
+//         completed run whatever the flags, so stdout stays identical between runs
 int main(int argc, char* argv[]) {
     if (argc < 2) {
-        std::cerr << "usage: " << argv[0] << " <commands-file> [--print-trades] [--print-book]\n";
+        std::cerr << "usage: " << argv[0] << " <binary-file> [--print-trades] [--print-book]\n";
         return 1;
     }
 
@@ -30,12 +32,15 @@ int main(int argc, char* argv[]) {
         }
     }
 
+    // built before the timers start, so its setup isn't counted in either time
+    OrderBook book;
     std::vector<Command> commands;
-    if (!read_commands(argv[1], commands)) {
+
+    const auto total_start = std::chrono::steady_clock::now();
+    if (!read_messages(argv[1], commands)) {
         return 1;
     }
 
-    OrderBook book;
     RunStats stats;
     std::ostringstream log;   // only written with --print-trades, printed after timing stops
 
@@ -48,7 +53,7 @@ int main(int argc, char* argv[]) {
         }
     };
 
-    const auto start = std::chrono::steady_clock::now();
+    const auto match_start = std::chrono::steady_clock::now();
     for (const auto&[type, order] : commands) {
         const Order& ord = order;
 
@@ -78,7 +83,8 @@ int main(int argc, char* argv[]) {
         }
     }
     const auto end = std::chrono::steady_clock::now();
-    const std::chrono::duration<double> elapsed_seconds = end - start;
+    const std::chrono::duration<double> match_seconds = end - match_start;
+    const std::chrono::duration<double> total_seconds = end - total_start;
 
     if (printTrades) {
         std::cout << log.str();
@@ -87,7 +93,8 @@ int main(int argc, char* argv[]) {
     if (printBook) {
         book.print_order_book();
     }
-    std::cerr << "seconds " << elapsed_seconds.count() << std::endl;
+    std::cerr << "match_seconds " << match_seconds.count() << '\n'
+              << "total_seconds " << total_seconds.count() << std::endl;
 
     return 0;
 }
