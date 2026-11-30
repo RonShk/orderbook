@@ -14,15 +14,26 @@ add_executable(orderbook
         src/report.cpp)
 
 add_executable(gen
-        src/gen.cpp
+        src/order_file_generation_tools/gen.cpp
         src/order_io.cpp)
 
 add_executable(convert
-    src/convert.cpp
+        src/order_file_generation_tools/convert.cpp
     src/order_io.cpp)
 
+add_executable(server
+        src/server.cpp
+        src/server_main.cpp
+        src/socket.cpp
+        include/socket.hpp
+        src/order_book.cpp)
 
-foreach(target orderbook gen convert)
+add_executable(client
+        src/client_main.cpp
+        src/socket.cpp)
+
+
+foreach(target orderbook gen convert client server)
     target_compile_options(${target} PRIVATE -Wall -Wextra -Wconversion -Wsign-compare)
 
     if(CMAKE_BUILD_TYPE STREQUAL "Debug")
