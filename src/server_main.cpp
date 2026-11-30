@@ -1,5 +1,5 @@
 #include <sys/socket.h>
-#include "socket.hpp"
+#include "file_descriptor.hpp"
 #include <netinet/in.h>
 #include <arpa/inet.h>
 #include <cstdio>
@@ -7,7 +7,7 @@
 
 
 int main() {
-    Socket listener(::socket(AF_INET, SOCK_STREAM, 0));
+    FileDescriptor listener(::socket(AF_INET, SOCK_STREAM, 0));
 
     if (!listener.valid()) {
         perror("socket");
@@ -38,7 +38,7 @@ int main() {
 
     std::cout << "listening on 127.0.0.1:9000" << '\n';
 
-    Socket client(::accept(listener.get(), nullptr, nullptr));
+    FileDescriptor client(::accept(listener.get(), nullptr, nullptr));
     if (!client.valid()) {
         perror("accept");
         return 1;

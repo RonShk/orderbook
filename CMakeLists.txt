@@ -24,13 +24,13 @@ add_executable(convert
 add_executable(server
         src/server.cpp
         src/server_main.cpp
-        src/socket.cpp
-        include/socket.hpp
+        src/file_descriptor.cpp
+        include/file_descriptor.hpp
         src/order_book.cpp)
 
 add_executable(client
         src/client_main.cpp
-        src/socket.cpp)
+        src/file_descriptor.cpp)
 
 
 foreach(target orderbook gen convert client server)
