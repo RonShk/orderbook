@@ -22,11 +22,10 @@ add_executable(convert
     src/order_io.cpp)
 
 add_executable(server
-        src/server.cpp
         src/server_main.cpp
         src/file_descriptor.cpp
-        include/file_descriptor.hpp
-        src/order_book.cpp)
+        src/order_book.cpp
+        src/report.cpp)
 
 add_executable(client
         src/client_main.cpp
