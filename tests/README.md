@@ -16,8 +16,8 @@ cmake --build cmake-build-release
 tests/run_tests.sh
 ```
 
-Each `cases/<name>.txt` is a command file (format below). `cases/<name>.expected` is the hand-computed output of
-`orderbook <name>.txt --print-trades --print-book`. The script diffs the two and prints PASS or FAIL.
+Each `cases/<name>.txt` is a command file (format below), which the script converts to binary first. `cases/<name>.expected` is the hand-computed output of
+`orderbook <name>.bin --print-trades --print-book`. The script diffs the two and prints PASS or FAIL.
 To add a case, drop in a new `.txt` and the `.expected` file you worked out by hand.
 
 | Case | What it checks |
@@ -45,6 +45,9 @@ To add a case, drop in a new `.txt` and the `.expected` file you worked out by h
 The 20-order and 7-order files from v1 development (`basic_20`, `basic_7`) still need to be added.
 
 ## Input format
+
+`orderbook` reads binary files (format in `docs/v4.md`). They are made from text files with
+`cmake-build-release/convert <input.txt> <output.bin>`. The rest of this section describes the text.
 
 One command per line, prices in integer cents. Blank lines are skipped. Any other line that doesn't parse
 stops the run and reports the line number.
@@ -82,7 +85,8 @@ ASKS ... BIDS                                         (only with --print-book)
 With `--print-trades`, the trade, cancel and modify lines come out in the order they happened. A file of only
 adds prints exactly what v1 printed.
 
-stderr: `seconds <t>`, the time spent running the commands (not reading the file). It goes to stderr so stdout
+stderr: `match_seconds <t>` (running the commands) and `total_seconds <t>` (parsing plus matching), printed
+whatever flags are given. With `--print-trades`, both include building the log. They go to stderr so stdout
 is the same on every run.
 
 **Checksum:** starting from 0, each event folds its values in with `checksum = checksum * 1000003 + value` on a
@@ -126,8 +130,8 @@ own random stream, so the mix changes how many adds there are but not which adds
 tests/bench.sh
 ```
 
-That runs each of `data/orders_{1k,10k,100k,1m,10m}.txt` 5 times and prints a Markdown table with the median
-time, the trade count and the checksum. Commands/sec counts every line: adds, cancels and modifies. It stops if
+That runs each of `data/binary/orders_{1k,10k,100k,1m,10m}.bin` 5 times, skipping any that don't exist, and
+prints a Markdown table with the median parse, match and total times, the trade count and the checksum. Commands/sec counts every line: adds, cancels and modifies. It stops if
 two runs of the same file disagree.
 
 ```
@@ -140,5 +144,5 @@ That runs 7 times each, only on the listed sizes.
 PREFIX=mixed tests/bench.sh 5 1k 10k 100k 1m
 ```
 
-That runs `data/mixed_<size>.txt` instead. The data files are gitignored. Never regenerate them between
+That runs `data/binary/mixed_<size>.bin` instead. The data files are gitignored. Never regenerate them between
 versions.
